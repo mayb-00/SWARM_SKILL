@@ -49,7 +49,7 @@ def receipt(data, role):
     r=json.loads(data)
     check(r['role']==role and r['ok'] is True and r['provider']=='openai' and r['model']==run.MODEL
           and r['thinking'] in ('low','medium') and r['stop']=='stop' and type(r['rc']) is int
-          and type(r['tools']) is int and r['tools']==r['rc']==0 and type(r['reply']) is str and r['reply'].strip())
+          and run.evidence(r) and r['rc']==0 and type(r['reply']) is str and r['reply'].strip())
     return r
 
 def status(root):
@@ -86,7 +86,11 @@ def execute(job,root,cli,worker):
     role=job['role']; start=time.monotonic(); failure=''; pressure=False; valid=False; sha=None
     try:
         ok=worker(job,root/'raw',cli);data=(root/'raw'/(role+'.json')).read_bytes(); sha=digest(data)
-        r=receipt(data,role); check(ok and r['thinking']==job['thinking']);valid=True
+        r=receipt(data,role); check(ok and r['thinking']==job['thinking'])
+        check(r.get('profile','text')==job.get('profile','text'))
+        if job.get('profile','text')!='text':
+            check(r['base']==job['base'] and r['branch']==job['branch'] and r['head']==run.tree(job,True))
+        valid=True
         pressure=bool(r.get('pressure'))
     except Exception as e:
         failure=type(e).__name__
@@ -98,6 +102,8 @@ def execute(job,root,cli,worker):
 def dispatch(source,root,mode,resume=False,worker=run.run,memory=free_mb):
     raw=source.read_bytes();jobs=json.loads(raw);run.validate(jobs,200 if mode=='research' else 16)
     check(all('thinking' in j for j in jobs));cli=run.resolve_cli()
+    if any(j.get('profile','text')!='text' for j in jobs):
+        check(run.ordinary())
     plan=dict(sha=digest(raw),mode=mode,roles=[j['role'] for j in jobs]);maxcap=LIMITS[mode]
     if not resume:
         root.mkdir(mode=0o700)
@@ -116,7 +122,7 @@ def dispatch(source,root,mode,resume=False,worker=run.run,memory=free_mb):
                 avail=memory()
                 if (root/'STOP').exists() or (root.parent/'MAX.PAUSE').exists():reason='stop';break
                 # allow for children whose RSS has not caught up with admission
-                if avail < 2560+384*(len(active)+1):
+                if avail < 2560+sum(384 if j.get('profile','text')=='text' else 768 for j in jobs if j['role'] in active.values() or j is queue[0]):
                     if not active:reason='memory'
                     break
                 j=queue.pop(0);role=j['role']

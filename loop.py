@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run
 
 
 def need(ok):
@@ -22,9 +25,11 @@ def workers(folder):
     for path in sorted(Path(folder).glob('*.json')):
         raw = path.read_bytes()
         d = json.loads(raw)
-        need(d['role'] == path.stem and d['ok'] is True and type(d['rc']) is int and type(d['tools']) is int and d['rc'] == d['tools'] == 0 and
+        need(d['role'] == path.stem and d['ok'] is True and type(d['rc']) is int and type(d['tools']) is int and d['rc'] == 0 and run.evidence(d) and
              d['provider'] == 'openai' and d['model'] == 'gpt-6.3-astra' and d['thinking'] in ('low', 'medium') and
              d['stop'] == 'stop' and d['reply'].strip())
+        if d.get('profile') == 'engineer':
+            need(d.get('head') != d.get('base'))
         rows.append([path.stem, hashlib.sha256(raw).hexdigest()])
     need(1 <= len(rows) <= 16 and len({name.casefold() for name, _ in rows}) == len(rows))
     return rows
