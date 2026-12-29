@@ -69,9 +69,16 @@ def advance(old, event):
         need(event['todo'] and all(text(g) for g in event['todo']))
         state.update(phase='plan',pending=list(dict.fromkeys(old['pending']+event['todo'])),
                      passed={g:v for g,v in old['passed'].items() if g not in event['todo']})
-    elif action == 'published' and phase == 'release' and not old['pending']:
-        need(re.fullmatch('[0-9a-f]{40,64}',event['revision']) and re.fullmatch('[0-9a-f]{64}',event['digest']))
-        state.update(phase='done', revision=event['revision'], digest=event['digest'])
+    elif action in ('delivered', 'published') and phase == 'release' and not old['pending']:
+        digest = event.get('digest')
+        need(type(digest) is str and re.fullmatch('[0-9a-f]{64}', digest))
+        revision = event.get('revision')
+        if action == 'published':
+            need(type(revision) is str and re.fullmatch('[0-9a-f]{40,64}', revision))
+            state['revision'] = revision
+        else:
+            need(revision is None)
+        state.update(phase='done', digest=digest)
     else:
         raise ValueError('wrong phase: '+phase)
     return state
@@ -101,7 +108,7 @@ def journal(root, event=None):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(allow_abbrev=False)
-    p.add_argument('root',type=Path);p.add_argument('action',choices=['init','status','plan','work','integrate','review','replan','published'])
+    p.add_argument('root',type=Path);p.add_argument('action',choices=['init','status','plan','work','integrate','review','replan','delivered','published'])
     p.add_argument('note',nargs='?');p.add_argument('--results');p.add_argument('--revision');p.add_argument('--digest')
     for name in ('gates','passed','todo'):
         p.add_argument('--'+name,nargs='+',default=[])
