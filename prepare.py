@@ -26,9 +26,10 @@ def clean(root):
     return git(root, 'rev-parse', '--verify', 'HEAD^{commit}')
 
 
-def prepare(repo, dest, source):
+def prepare(repo, dest, source, mode='standard'):
     tasks = json.loads(source.read_bytes())
-    check(isinstance(tasks, list) and 1 <= len(tasks) <= 200, 'expected 1-200 tasks')
+    limit = {'standard': 4, 'max': 16, 'research': 200}[mode]
+    check(isinstance(tasks, list) and 1 <= len(tasks) <= limit, f'expected 1-{limit} tasks')
     repo = repo.resolve(strict=True)
     check(not os.path.lexists(dest), 'NEW_DIR must not exist')
     dest = dest.resolve()
@@ -43,8 +44,9 @@ def prepare(repo, dest, source):
               and not re.fullmatch('con|prn|aux|nul|com[1-9]|lpt[1-9]', role), 'invalid or duplicate role')
         roles.add(role)
         check(task.strip() and len(task) <= 120000 and task.encode('utf8'), 'invalid task')
-        check(item['profile'] in ('inspect', 'research', 'test', 'engineer'), 'invalid worktree profile')
-        check(item.setdefault('thinking', 'low') in ('low', 'medium'), 'invalid thinking')
+        check(item['profile'] in ('text', 'inspect', 'research', 'test', 'engineer'), 'invalid worktree profile')
+        default = 'low' if mode == 'standard' else 'medium'
+        check(item.setdefault('thinking', default) in ('low', 'medium'), 'invalid thinking')
         jobs.append(dict(item, cwd=str(dest / role), branch='swarm/' + role))
 
     check(Path(git(repo, 'rev-parse', '--show-toplevel')).resolve() == repo, 'expected repository root')
@@ -63,6 +65,8 @@ def prepare(repo, dest, source):
         git(repo, 'worktree', 'add', '-b', job['branch'], str(cwd), base)
         check((cwd / '.git').is_file() and clean(cwd) == base and
               git(cwd, 'symbolic-ref', '--short', 'HEAD') == job['branch'], 'unexpected worktree')
+        if job['profile'] == 'text':
+            del job['branch'], job['base']
     with (dest / 'jobs.json').open('x', encoding='utf8') as out:
         json.dump(jobs, out, indent=2)
 
@@ -71,8 +75,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('REPO', 'NEW_DIR', 'TASKS.json'):
         parser.add_argument(name, type=Path)
+    parser.add_argument('--mode', choices=('standard','max','research'), default='standard')
     args = vars(parser.parse_args())
     try:
-        prepare(args['REPO'], args['NEW_DIR'], args['TASKS.json'])
+        prepare(args['REPO'], args['NEW_DIR'], args['TASKS.json'], args['mode'])
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))

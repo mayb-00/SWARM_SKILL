@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
 
 MODEL = 'gpt-6.3-astra'
 TOOLS = {'text': (), 'inspect': ('read', 'grep', 'find', 'ls'),
@@ -36,7 +37,8 @@ def ordinary():
 
 
 def git(cwd, *args):
-    return subprocess.check_output(['git', '-C', str(cwd), *args], timeout=30,
+    env = {k:v for k,v in os.environ.items() if not k.upper().startswith('GIT_')}
+    return subprocess.check_output(['git', '-C', str(cwd), *args], timeout=30, env=env,
                                    stderr=subprocess.DEVNULL).decode('utf8').strip()
 
 
@@ -140,19 +142,20 @@ def run(job, folder, cli):
                               else 'Leave the tree clean and HEAD unchanged. No commits.\n')
         env = {k:v for k,v in os.environ.items() if not k.upper().startswith(('GIT_', 'GH_', 'GITHUB_', 'PI_SESSION'))}
         env['GIT_TERMINAL_PROMPT'] = '0'
-        with subprocess.Popen(cmd, cwd=job['cwd'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,
+        with tempfile.TemporaryFile() as events, subprocess.Popen(cmd, cwd=job['cwd'], stdin=subprocess.PIPE, stdout=events, env=env,
                               stderr=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as child:
             result['pid'] = child.pid
             try:
-                raw, _ = child.communicate((prompt+job['task']).encode(), timeout=420 if mode=='text' else 1200)
+                child.communicate((prompt+job['task']).encode(), timeout=420 if mode=='text' else 1200)
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait()
                 raise
             result['rc'] = child.returncode
-        for line in raw.split(b'\n'):
-            if line.strip():
-                consume(json.loads(line), result)
+            events.seek(0)
+            for line in events:
+                if line.strip():
+                    consume(json.loads(line), result)
         if mode != 'text':
             result['head'] = tree(job, True)
         result['ok'] = bool(result.get('reply','').strip() and result.get('provider')=='openai' and result.get('model')==MODEL
