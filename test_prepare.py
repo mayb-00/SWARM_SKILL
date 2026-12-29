@@ -49,6 +49,15 @@ class PrepareTests(unittest.TestCase):
             common = prepare.git(cwd, 'rev-parse', '--git-common-dir')
             self.assertEqual((cwd / common).resolve(), self.repo / '.git')
 
+    def test_same_named_tag(self):
+        self.git('tag', 'swarm/dev02')
+        self.tasks = [dict(role='dev02', profile='engineer', task='Implement')]
+        job, = self.provision()
+        self.assertEqual(job['branch'], 'swarm/dev02')
+        self.assertEqual(prepare.git(job['cwd'], 'symbolic-ref', 'HEAD'), 'refs/heads/swarm/dev02')
+        self.assertEqual(self.git('rev-parse', 'refs/tags/swarm/dev02'), self.base)
+        self.assertEqual(run.tree(job), self.base)
+
     def test_max_defaults_and_text_compatibility(self):
         self.tasks[1]['profile'] = 'text'
         worker, text = self.provision(mode='max')

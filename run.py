@@ -45,7 +45,7 @@ def git(cwd, *args):
 def tree(job, end=False):
     cwd = Path(job['cwd']).resolve()
     require((cwd/'.git').is_file() and Path(git(cwd, 'rev-parse', '--show-toplevel')).resolve() == cwd)
-    require(git(cwd, 'symbolic-ref', '--short', 'HEAD') == job['branch'])
+    require(git(cwd, 'symbolic-ref', 'HEAD') == 'refs/heads/' + job['branch'])
     require(not git(cwd, 'status', '--porcelain', '--untracked-files=all'))
     head = git(cwd, 'rev-parse', 'HEAD')
     if end and job['profile'] == 'engineer':

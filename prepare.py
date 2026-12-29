@@ -64,7 +64,7 @@ def prepare(repo, dest, source, mode='standard'):
         cwd = Path(job['cwd'])
         git(repo, 'worktree', 'add', '-b', job['branch'], str(cwd), base)
         check((cwd / '.git').is_file() and clean(cwd) == base and
-              git(cwd, 'symbolic-ref', '--short', 'HEAD') == job['branch'], 'unexpected worktree')
+              git(cwd, 'symbolic-ref', 'HEAD') == 'refs/heads/' + job['branch'], 'unexpected worktree')
         if job['profile'] == 'text':
             del job['branch'], job['base']
     with (dest / 'jobs.json').open('x', encoding='utf8') as out:
