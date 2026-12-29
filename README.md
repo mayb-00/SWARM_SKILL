@@ -82,6 +82,7 @@ python -I -B test_power.py
 python -I -B test_research.py
 python -I -B test_tools.py
 python -I -B test_prepare.py
+python -I -B test_loop.py
 ```
 
 以上不调用模型。`run.py` 直接调用仅保留旧 text API；有工具的任务走 `power.py`。长期工作见 [研究与交付](WORKFLOW.md)，包括 `loop.py` 阶段账本和总目标退出审查。旧 `research.py` 是可选固定菜单接口，不替代 research 成员独立联网。模型用量、失败与未知值见 [MAX](MAX.md)。
