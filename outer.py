@@ -179,7 +179,8 @@ def transition(s, e):
             check(w['base'] == e['base'] and w['profile'] == 'test')
             role = file.stem
             check(w['role'] == role and re.fullmatch('[a-z][a-z0-9-]{0,39}', role))
-            check(w['ok'] is True and w['stop'] == 'stop' and type(w['rc']) is int and w['rc'] == 0
+            check('failure' not in w and w['ok'] is True and w['stop'] == 'stop'
+                  and type(w['rc']) is int and w['rc'] == 0
                   and w['provider'] == 'openai' and w['model'] == 'gpt-6.3-astra'
                   and w['thinking'] == 'medium'
                   and w['branch'] == 'swarm/' + role and run.evidence(w) and w['reply'].strip())

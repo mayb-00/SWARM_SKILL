@@ -106,6 +106,13 @@ class OuterTests(unittest.TestCase):
         self.assertEqual(o.view(self.s)['decision'], 'BLOCKED')
         self.assertEqual(self.s['stages'], 0)
 
+    def test_contradictory_worker_cannot_set_lead(self):
+        self.audit()
+        worker = self.worker(failure='simulated')
+        with self.assertRaises(ValueError):
+            self.act('submit', task='one', base=self.s['base'], proof=o.pin(self.spec), workers=[worker])
+        self.assertEqual(o.journal(self.root)['items']['one']['lead'], 0)
+
     def test_fixed_revision_proof_and_stable_claim(self):
         ticket = self.s['ticket']
         self.act('pause')
