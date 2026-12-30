@@ -10,6 +10,8 @@ const task = /^[a-z][a-z0-9_-]{0,39}$/;
 
 export function install(pi, { python, script, session, alias, readState, timers }) {
   let ctx, binding, waiting = false, running = false, suspended = false, result;
+  // Survives off(): a queued extension input cannot be recalled or tagged.
+  let inFlight;
   const read = () => {
     const root = binding.root;
     const state = readState ? readState(root) : JSON.parse(execFileSync(python,
@@ -30,10 +32,14 @@ export function install(pi, { python, script, session, alias, readState, timers 
         ].map(p => join(ctx.cwd, p))].some(exists);
     } catch { return false; }
   }
-  function consume(snapshot, lane) {
+  function authorized(snapshot) {
     if (!permitted() || snapshot.decision !== 'CONTINUE') return false;
     const now = read();
-    if (now.token !== snapshot.token || now.decision !== 'CONTINUE') return false;
+    return now.task === snapshot.task && now.token === snapshot.token &&
+      now.generation === snapshot.generation && now.decision === 'CONTINUE';
+  }
+  function consume(snapshot, lane) {
+    if (inFlight || !authorized(snapshot)) return false;
     const path = join(binding.root, `notice-${snapshot.token}`);
     if (exists(path)) return false;
     writeFileSync(path, `${binding.session}:${lane}`, { flag: 'wx' });
@@ -43,10 +49,12 @@ export function install(pi, { python, script, session, alias, readState, timers 
     return `仅续接已授权的 Swarm 合同 artifacts/Swarm2/${binding.key}/outer，任务 ${s.task}。` +
       '先核对 outer.py status、在途进程、领取记录和用户最新要求。不得重派、扩大权限、重放操作或启动其他项目。';
   }
-  const watch = createWatch({ read, timers, allowed: () => permitted() && !running && ctx.isIdle(),
+  const watch = createWatch({ read, timers, allowed: () => !inFlight && permitted() && !running && ctx.isIdle(),
     send(s) {
-      if (consume(s, 'timer')) {
-        binding.sent = s.token;
+      // Watch retains task/token only; read() pins every read to the armed generation.
+      const snapshot = { ...s, generation: binding.generation };
+      if (consume(snapshot, 'timer')) {
+        inFlight = { binding, snapshot };
         pi.sendUserMessage('继续');
       }
     } });
@@ -77,17 +85,25 @@ export function install(pi, { python, script, session, alias, readState, timers 
   pi.registerCommand('swarm-loop', command);
   if (alias) pi.registerCommand(alias, command);
   pi.on('input', (e,c) => {
+    if (inFlight && e.source === 'extension' && e.text === '继续') {
+      const sent = inFlight;
+      inFlight = undefined;
+      if (binding !== sent.binding) return { action: 'handled' };
+      ctx = c;
+      try {
+        if (!e.images?.length && !running && authorized(sent.snapshot)) return watch.suspend();
+      } catch { /* unreadable journal: reject the queued input */ }
+      off();
+      return { action: 'handled' };
+    }
     if (!binding) return;
     ctx = c; watch.suspend();
     const text = e.text?.trim() || '';
     if (e.images?.length || /暂停|停止|停下|别继续|取消|不要继续|先停|\bstop\b/i.test(text)) return off();
     if (e.source === 'extension') {
-      try {
-        const s = read();
-        if (text !== '继续' || s.token !== binding.sent || s.decision !== 'CONTINUE' || !permitted())
-          throw Error();
-        delete binding.sent;
-      } catch { off(); return { action: 'handled' }; }
+      off();
+      if (text === '继续') return { action: 'handled' };
+      return; // Do not suppress other extensions' unrelated prompts.
     }
     if (/^(进度如何|现在进度如何|进展如何)[？?。！!]?$/u.test(text)) { suspended = true; return; }
     if (!/^继续[。！!]?$/u.test(text)) return off();

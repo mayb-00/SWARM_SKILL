@@ -152,12 +152,78 @@ test('status question preserves binding but cannot resume until continue', t => 
   assert.equal(f.settle().continue, true);
 });
 
-test('stale timer input is consumed without reactivation', t => {
+const delivery = { source: 'extension', text: '继续' };
+function queued(t) {
   const f = setup(t);
-  f.scheduleFallback(); f.tick(); f.state.token = nextToken;
-  assert.equal(f.emit('input', {source:'extension',text:'继续'}).action, 'handled');
-  assert.equal(f.settle(), undefined);
+  f.scheduleFallback(); f.tick();
+  assert.deepEqual(f.sent, ['继续']);
+  return f;
+}
+
+for (const [reason, change] of Object.entries({
+  'user stop': f => f.emit('input', { source: 'user', text: '停止' }),
+  'user changes task': f => f.emit('input', { source: 'user', text: '改为只汇报风险' }),
+  off: f => f.emit('swarm-loop', 'off'),
+  'expired token': f => { f.state.token = nextToken; },
+  'different task with same token': f => { f.state.task = 'review'; },
+  'replaced generation': f => { f.state.generation = '2'.repeat(64); },
+  'revoked authorization': f => { f.state.decision = 'COMPLETE'; },
+  'late STOP': f => writeFileSync(join(f.root, 'STOP'), ''),
+})) {
+  test(`${reason} rejects an already sent timer input`, t => {
+    const f = queued(t);
+    assert.equal(change(f), undefined);
+    assert.deepEqual(f.emit('input', delivery), { action: 'handled' });
+    assert.equal(f.emit('input', { source: 'user', text: '继续' }), undefined);
+    assert.equal(f.emit('before_agent_start', { messageType: 'user', prompt: '继续' }), undefined);
+  });
+}
+
+test('off and identical rebind reject old delivery without disabling the new binding', t => {
+  const f = queued(t);
+  f.emit('swarm-loop', 'off');
+  f.emit('swarm-loop', 'on demo');
+  assert.deepEqual(f.emit('input', delivery), { action: 'handled' });
+  f.state.token = nextToken;
+  assert.equal(f.settle().continue, true);
 });
+
+test('in-flight delivery blocks both lanes across rebind until drained', t => {
+  const f = queued(t);
+  f.state.token = nextToken;
+  f.emit('swarm-loop', 'on demo');
+  f.tick();
+  assert.equal(f.settle(), undefined);
+  f.emit('agent_settled'); f.tick();
+  assert.deepEqual(f.sent, ['继续']);
+  assert.equal(f.notices().length, 1);
+  assert.deepEqual(f.emit('input', delivery), { action: 'handled' });
+  f.scheduleFallback(); f.tick();
+  assert.deepEqual(f.sent, ['继续', '继续']);
+  assert.equal(f.emit('input', delivery), undefined);
+});
+
+test('user continue does not consume a valid delivery; extension input accepted only once', t => {
+  const f = queued(t);
+  assert.equal(f.emit('input', { source: 'user', text: '继续' }), undefined);
+  assert.equal(f.emit('input', delivery), undefined);
+  assert.deepEqual(f.emit('before_agent_start', { messageType: 'user', prompt: '继续' }).message, f.scope);
+  assert.deepEqual(f.emit('input', delivery), { action: 'handled' });
+});
+
+for (const lane of ['timer', 'immediate']) {
+  test(`${lane} rechecks task before claiming a notice even with unchanged token`, t => {
+    const f = setup(t);
+    if (lane === 'timer') f.scheduleFallback();
+    let reads = 0;
+    Object.defineProperty(f.state, 'task', { get: () => ++reads === 1 ? 'check' : 'review' });
+    if (lane === 'timer') f.tick();
+    else assert.equal(f.settle(), undefined);
+    assert.equal(reads, 2);
+    assert.deepEqual(f.sent, []);
+    assert.deepEqual(f.notices(), []);
+  });
+}
 
 test('UI cancellation and written confirmation cannot restart automatically', t => {
   const f = setup(t);
