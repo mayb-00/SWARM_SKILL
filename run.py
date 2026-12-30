@@ -136,7 +136,8 @@ def run(job, folder, cli):
             prompt = PREFIX
         else:
             require(ordinary())
-            result.update(ordinary=True, branch=job['branch'], base=tree(job))
+            result.update(ordinary=True, branch=job['branch'], base=tree(job),
+                          task_sha256=hashlib.sha256(job['task'].encode('utf-8')).hexdigest())
             cmd.extend(['--tools', ','.join(TOOLS[mode])])
             prompt = RULES + ('Commit your own work on the assigned branch. No merges.\n' if mode == 'engineer'
                               else 'Leave the tree clean and HEAD unchanged. No commits.\n')
