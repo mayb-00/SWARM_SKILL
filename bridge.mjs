@@ -34,9 +34,9 @@ export function install(pi, { python, script, session, alias, readState, timers 
     if (!permitted() || snapshot.decision !== 'CONTINUE') return false;
     const now = read();
     if (now.token !== snapshot.token || now.decision !== 'CONTINUE') return false;
-    const path = join(binding.root, `notice-${lane}-${snapshot.token}`);
+    const path = join(binding.root, `notice-${snapshot.token}`);
     if (exists(path)) return false;
-    writeFileSync(path, binding.session, { flag: 'wx' });
+    writeFileSync(path, `${binding.session}:${lane}`, { flag: 'wx' });
     return true;
   }
   function instruction(s) {
@@ -45,7 +45,10 @@ export function install(pi, { python, script, session, alias, readState, timers 
   }
   const watch = createWatch({ read, timers, allowed: () => permitted() && !running && ctx.isIdle(),
     send(s) {
-      if (consume(s, 'timer')) pi.sendUserMessage('继续');
+      if (consume(s, 'timer')) {
+        binding.sent = s.token;
+        pi.sendUserMessage('继续');
+      }
     } });
   function off() {
     watch.stop(); binding = null; running = suspended = false; result = undefined;
@@ -78,15 +81,23 @@ export function install(pi, { python, script, session, alias, readState, timers 
     ctx = c; watch.suspend();
     const text = e.text?.trim() || '';
     if (e.images?.length || /暂停|停止|停下|别继续|取消|不要继续|先停|\bstop\b/i.test(text)) return off();
-    // Ambiguous instructions preserve the contract but suspend automatic dispatch.
-    suspended = !/^(继续|进度如何|现在进度如何|进展如何)[？?。！!]?$/u.test(text);
+    if (e.source === 'extension') {
+      try {
+        const s = read();
+        if (text !== '继续' || s.token !== binding.sent || s.decision !== 'CONTINUE' || !permitted())
+          throw Error();
+        delete binding.sent;
+      } catch { off(); return { action: 'handled' }; }
+    }
+    if (/^(进度如何|现在进度如何|进展如何)[？?。！!]?$/u.test(text)) { suspended = true; return; }
+    if (!/^继续[。！!]?$/u.test(text)) return off();
+    suspended = false;
   });
   pi.on('before_agent_start', (e,c) => {
     if (!binding) return;
     ctx = c;
-    if (e.messageType !== 'user' || e.images?.length || !/^(继续|进度如何|现在进度如何|进展如何)[？?。！!]?$/u.test(e.prompt?.trim() || '')) {
-      suspended = true; watch.suspend(); return;
-    }
+    if (suspended) return;
+    if (e.messageType !== 'user' || e.images?.length || !/^继续[。！!]?$/u.test(e.prompt?.trim() || '')) return off();
     if (permitted()) {
       try {
         const s = read();
@@ -95,7 +106,12 @@ export function install(pi, { python, script, session, alias, readState, timers 
     }
   });
   pi.on('agent_start', (_,c) => { ctx = c; running = true; result = undefined; watch.busy(); });
-  pi.on('message_end', e => { if (e.message.role === 'assistant') result = e.message; });
+  pi.on('message_end', e => {
+    if (e.message.role !== 'assistant') return;
+    result = e.message;
+    if (binding && result.stopReason === 'stop' && result.content?.some(b => b.type === 'text' &&
+        /请(?:你|您)?(?:确认|授权|批准)|等待(?:用户|你|您)|需要(?:你|您)确认|[?？]\s*$/u.test(b.text))) off();
+  });
   pi.on('agent_before_settle', (e,c) => {
     ctx = c;
     if (!running || !permitted() || result?.stopReason !== 'stop') return;
@@ -114,7 +130,7 @@ export function install(pi, { python, script, session, alias, readState, timers 
           /ECONNRESET|ETIMEDOUT|UND_ERR_|connection error|fetch failed|\b50[234]\b/i.test(result.errorMessage || ''))) return off();
     if (!suspended) watch.settled(true);
   });
-  pi.on('ui_prompt_start', () => { waiting = true; watch.suspend(); });
+  pi.on('ui_prompt_start', () => { waiting = true; off(); });
   pi.on('ui_prompt_end', () => { waiting = false; });
   for (const name of ['session_shutdown','session_before_switch','session_before_fork','session_before_tree','model_select','user_bash'])
     pi.on(name, off);

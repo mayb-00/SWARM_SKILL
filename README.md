@@ -2,6 +2,8 @@
 
 让 Pi 启动真正独立的开发成员。每人一个 Git 工作树，可以自己检索资料、修改代码、执行命令、构建、测试和提交。主控审核提交与补丁，集成后让新的成员独立复验。不是同一会话中模拟多个角色。
 
+长期工作请先读 [双层验收与退出](DUAL.md)：`outer.py` 冻结交付合同，`dispatch.py` 真实派发合同核对员、验证员、独审员和监督员，`bridge.mjs` 可选地在当前 Pi 会话结算时读取机器状态。旧 `loop.py` 仅管单轮。测试：`python -B -m unittest discover`、`node --test test_watch.mjs test_bridge.mjs`。
+
 ## 安装与使用
 
 需要 Python 3.11+、近期 Git（建议 2.48+）、Node、npm 安装的 Pi CLI，已配置 OpenAI `gpt-6.3-astra`。不包含账号、密钥或模型。开发环境：Windows、Pi 1.12.0；其他平台未完整实测。无目标模型时不切换供应商。检查代码后安装到不存在的 `swarm` 目录；已有安装先备份再更新，不要把旧副本留在技能扫描路径下。

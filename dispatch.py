@@ -15,8 +15,7 @@ def guard(root, repo, parent, token):
     outer.check(not any(p.exists() for p in (root/'STOP', repo/'STOP', parent/'STOP',
                                              parent/'MAX.PAUSE', parent/'MAX.inflight')), 'stop or inflight')
     head = subprocess.check_output(['git', '-C', repo, 'rev-parse', 'HEAD'], text=True).strip()
-    if state['phase'] != 'work':
-        outer.check(state['base'] == head, 'review requires the pinned revision')
+    outer.check(state['base'] == head, 'dispatch requires the pinned revision')
     return state
 
 
@@ -27,7 +26,7 @@ def dispatch(root, repo, parent, trees, token, windows=False):
     wave = parent / role
     folder = trees / role
     # Claim before creating a tree. A failed attempt requires inspection, never implicit retry.
-    claim = root / ('claim-' + token)
+    claim = root / ('claim-' + state['ticket'])
     with claim.open('xb') as f:
         f.write(outer.encode(dict(wave=str(wave), trees=str(folder), role=role)))
     jobs = root / ('jobs-' + token + '.local')

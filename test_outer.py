@@ -104,6 +104,21 @@ class OuterTests(unittest.TestCase):
         self.assertEqual(o.view(self.s)['decision'], 'BLOCKED')
         self.assertEqual(self.s['stages'], 0)
 
+    def test_fixed_revision_proof_and_stable_claim(self):
+        ticket = self.s['ticket']
+        self.act('pause')
+        self.act('resume')
+        self.assertEqual(ticket, self.s['ticket'])
+        self.assertNotEqual(ticket, self.s['token'])
+        self.audit()
+        empty = self.path/'blank'
+        empty.write_bytes(b'  ')
+        with self.assertRaises(ValueError):
+            self.act('block', task='one', reason='no proof', proof=o.pin(empty))
+        with self.assertRaises(ValueError):
+            self.act('submit', task='one', base='b'*40, proof=o.pin(self.spec),
+                     workers=[self.worker(base='b'*40, head='b'*40)])
+
     def test_mutated_evidence_or_missing_event(self):
         self.audit()
         self.submit()
