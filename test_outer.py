@@ -99,6 +99,8 @@ class OuterTests(unittest.TestCase):
         self.audit(0)
         self.assertEqual(self.s['phase'], 'reopen')
         self.act('reopen', task='two', reason='alternative')
+        self.assertNotIn('obstruction', self.s['items']['two'])
+        self.assertNotIn('proof', self.s['items']['two'])
         self.act('block', task='two', proof=o.pin(self.spec), reason='new obstacle')
         self.audit()
         self.assertEqual(o.view(self.s)['decision'], 'BLOCKED')

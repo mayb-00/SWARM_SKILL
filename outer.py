@@ -156,7 +156,9 @@ def transition(s, e):
             child = loop.advance(item['inner'], dict(action='review', note=task,
                 members=[[row['role'], row['digest']]], passed=[task] if row['bit'] else [], todo=[]))
             if not row['bit']:
-                item.update(lead=0, state='open')
+                for key in ('proof', 'base', 'review'):
+                    item.pop(key, None)
+                item.update(lead=0, state='open', reopened=row['reason'])
                 item['inner'] = loop.advance(child, dict(action='plan', note=task))
                 s['phase'] = 'work'
             else:
@@ -196,6 +198,9 @@ def transition(s, e):
         check(phase in ('reopen', 'blocked', 'complete', 'supervisor') and loop.text(e['reason']))
         target = s['items'][e['task']]
         check(target['state'] in ('blocked', 'done'))
+        # Historical proofs remain in the journal, not in the new review packet.
+        for key in ('proof', 'obstruction', 'review', 'base', 'inner'):
+            target.pop(key, None)
         target.update(state='open', lead=0, audit=0, reopened=e['reason'])
         choose(s)
     else:
